@@ -1,7 +1,0 @@
-slim-add-sessiondir.patch
-slim-conf.patch
-slim-fix-env-alloc.patch
-no-slimlock-with-pam.patch
-libslim-cmake-fixes.patch
-fix-systemd-service.patch
-manpage-formatting-fixes.patch
