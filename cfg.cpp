@@ -1,13 +1,14 @@
 /* SLiM - Simple Login Manager
-   Copyright (C) 2004-06 Simone Rota <sip@varlock.com>
-   Copyright (C) 2004-06 Johannes Winkelmann <jw@tks6.net>
-   Copyright (C) 2012-13 Nobuhiro Iwamatsu <iwamatsu@nigauri.org>
-
-   This program is free software; you can redistribute it and/or modify
-   it under the terms of the GNU General Public License as published by
-   the Free Software Foundation; either version 2 of the License, or
-   (at your option) any later version.
-*/
+ *  Copyright (C) 2004-06 Simone Rota <sip@varlock.com>
+ *  Copyright (C) 2004-06 Johannes Winkelmann <jw@tks6.net>
+ *  Copyright (C) 2012-13 Nobuhiro Iwamatsu <iwamatsu@nigauri.org>
+ *  Copyright (C) 2022 Rob Pearce <slim@flitspace.org.uk>
+ *
+ *  This program is free software; you can redistribute it and/or modify
+ *  it under the terms of the GNU General Public License as published by
+ *  the Free Software Foundation; either version 2 of the License, or
+ *  (at your option) any later version.
+ */
 
 #include <fstream>
 #include <string>
@@ -54,6 +55,7 @@ Cfg::Cfg()
 	options.insert(option("authfile","/var/run/slim.auth"));
 	options.insert(option("shutdown_msg","The system is halting..."));
 	options.insert(option("reboot_msg","The system is rebooting..."));
+	options.insert(option("sessions", ""));
 	options.insert(option("sessiondir",""));
 	options.insert(option("hidecursor","false"));
 
@@ -119,14 +121,17 @@ Cfg::Cfg()
 	options.insert(option("session_shadow_yoffset", "0"));
 	options.insert(option("session_shadow_color","#FFFFFF"));
 
-	// slimlock-specific options
-	options.insert(option("dpms_standby_timeout", "60"));
-	options.insert(option("dpms_off_timeout", "600"));
+	// What to do if the authorisation fails
+	options.insert(option("keep_user_on_fail", "0"));
 	options.insert(option("wrong_passwd_timeout", "2"));
 	options.insert(option("passwd_feedback_x", "50%"));
 	options.insert(option("passwd_feedback_y", "10%"));
 	options.insert(option("passwd_feedback_msg", "Authentication failed"));
 	options.insert(option("passwd_feedback_capslock", "Authentication failed (CapsLock is on)"));
+
+	// slimlock-specific options
+	options.insert(option("dpms_standby_timeout", "60"));
+	options.insert(option("dpms_off_timeout", "600"));
 	options.insert(option("show_username", "1"));
 	options.insert(option("show_welcome_msg", "0"));
 	options.insert(option("tty_lock", "1"));
@@ -135,14 +140,17 @@ Cfg::Cfg()
 	error = "";
 }
 
-Cfg::~Cfg() {
+Cfg::~Cfg()
+{
 	options.clear();
 }
+
 /*
  * Creates the Cfg object and parses
  * known options from the given configfile / themefile
  */
-bool Cfg::readConf(string configfile) {
+bool Cfg::readConf(string configfile)
+{
 	int n = -1;
 	size_t pos = 0;
 	string line, next, op, fn(configfile);
@@ -184,20 +192,24 @@ bool Cfg::readConf(string configfile) {
 }
 
 /* Returns the option value, trimmed */
-string Cfg::parseOption(string line, string option ) {
+string Cfg::parseOption(string line, string option )
+{
 	return Trim( line.substr(option.size(), line.size() - option.size()));
 }
 
-const string& Cfg::getError() const {
+const string& Cfg::getError() const
+{
 	return error;
 }
 
-string& Cfg::getOption(string option) {
+string& Cfg::getOption(string option)
+{
 	return options[option];
 }
 
 /* return a trimmed string */
-string Cfg::Trim( const string& s ) {
+string Cfg::Trim( const string& s )
+{
 	if ( s.empty() ) {
 		return s;
 	}
@@ -219,7 +231,8 @@ string Cfg::Trim( const string& s ) {
 }
 
 /* Return the welcome message with replaced vars */
-string Cfg::getWelcomeMessage(){
+string Cfg::getWelcomeMessage()
+{
 	string s = getOption("welcome_msg");
 	int n = s.find("%host");
 	if (n >= 0) {
@@ -232,17 +245,20 @@ string Cfg::getWelcomeMessage(){
 	}
 	n = s.find("%domain");
 	if (n >= 0) {
-		string tmp = s.substr(0, n);;
+		string tmp = s.substr(0, n);
 		char domain[40];
-		getdomainname(domain,40);
-		tmp = tmp + domain;
+		if ( getdomainname(domain,40) == 0 )
+			tmp = tmp + domain;
+		else
+			tmp = tmp + "<unknown domain>";
 		tmp = tmp + s.substr(n+7, s.size() - n);
 		s = tmp;
 	}
 	return s;
 }
 
-int Cfg::string2int(const char* string, bool* ok) {
+int Cfg::string2int(const char* string, bool* ok)
+{
 	char* err = 0;
 	int l = (int)strtol(string, &err, 10);
 	if (ok) {
@@ -251,12 +267,14 @@ int Cfg::string2int(const char* string, bool* ok) {
 	return (*err == 0) ? l : 0;
 }
 
-int Cfg::getIntOption(std::string option) {
+int Cfg::getIntOption(std::string option)
+{
 	return string2int(options[option].c_str());
 }
 
 /* Get absolute position */
-int Cfg::absolutepos(const string& position, int max, int width) {
+int Cfg::absolutepos(const string& position, int max, int width)
+{
 	int n = position.find("%");
 	if (n>0) { /* X Position expressed in percentage */
 		int result = (max*string2int(position.substr(0, n).c_str())/100) - (width / 2);
@@ -267,28 +285,34 @@ int Cfg::absolutepos(const string& position, int max, int width) {
 }
 
 /* split a comma separated string into a vector of strings */
-void Cfg::split(vector<string>& v, const string& str, char c, bool useEmpty) {
+void Cfg::split(vector<string>& v, const string& str, char c, bool useEmpty)
+{
 	v.clear();
 	string::const_iterator s = str.begin();
 	string tmp;
 	while (true) {
 		string::const_iterator begin = s;
-		while (*s != c && s != str.end()) { ++s; }
-	tmp = string(begin, s);
-	if (useEmpty || tmp.size() > 0)
+		while (*s != c && s != str.end())
+		{
+			++s;
+		}
+		tmp = string(begin, s);
+		if (useEmpty || tmp.size() > 0)
 			v.push_back(tmp);
 		if (s == str.end()) {
 			break;
 		}
 		if (++s == str.end()) {
-		if (useEmpty)
+			if (useEmpty)
 				v.push_back("");
 			break;
 		}
 	}
 }
 
-void Cfg::fillSessionList(){
+void Cfg::fillSessionList()
+{
+	string strSessionList = getOption("sessions");
 	string strSessionDir  = getOption("sessiondir");
 
 	sessions.clear();
@@ -307,29 +331,32 @@ void Cfg::fillSessionList(){
 				struct stat oFileStat;
 
 				if (stat(strFile.c_str(), &oFileStat) == 0) {
-                    if (S_ISREG(oFileStat.st_mode) &&
-                            access(strFile.c_str(), R_OK) == 0){
-                        ifstream desktop_file( strFile.c_str() );
-                        if (desktop_file){
-                             string line, session_name = "", session_exec = "";
-                             while (getline( desktop_file, line )) {
-                                 if (line.substr(0, 5) == "Name=") {
-                                     session_name = line.substr(5);
-                                     if (!session_exec.empty())
-                                         break;
-                                 } else
-                                     if (line.substr(0, 5) == "Exec=") {
-                                         session_exec = line.substr(5);
-                                         if (!session_name.empty())
-                                             break;
-                                     }
-                             }
-                             desktop_file.close();
-                             pair<string,string> session(session_name,session_exec);
-                             sessions.push_back(session);
-                             cout << session_exec << " - " << session_name << endl;
-                        }
-
+					if (S_ISREG(oFileStat.st_mode) &&
+							access(strFile.c_str(), R_OK) == 0){
+						ifstream desktop_file(strFile.c_str());
+						if (desktop_file){
+							string line, session_name = "", session_exec = "";
+							while (getline( desktop_file, line )) {
+								if (line.substr(0, 5) == "Name=") {
+									session_name = line.substr(5);
+									if (!session_exec.empty())
+										 break;
+								}
+								else if (line.substr(0, 5) == "Exec=") {
+									session_exec = line.substr(5);
+									if (!session_name.empty())
+										break;
+								}
+							}
+							desktop_file.close();
+							if (!session_name.empty() && !session_exec.empty()) {
+								pair<string,string> session(session_name,session_exec);
+								sessions.push_back(session);
+							} else if (access(strFile.c_str(), X_OK) == 0) {
+								pair<string,string> session(string(pDirent->d_name),strFile);
+								sessions.push_back(session);
+							}
+						}
 					}
 				}
 			}
@@ -338,12 +365,24 @@ void Cfg::fillSessionList(){
 	}
 
 	if (sessions.empty()){
-        pair<string,string> session("","");
-        sessions.push_back(session);
+		if (strSessionList.empty()) {
+			pair<string,string> session("","");
+			sessions.push_back(session);
+		} else {
+			// iterate through the split of the session list
+			vector<string> sessit;
+			split(sessit,strSessionList,',',false);
+			for (vector<string>::iterator it = sessit.begin(); it != sessit.end(); ++it) {
+				pair<string,string> session(*it,*it);
+				sessions.push_back(session);
+			}
+		}
 	}
 }
 
-pair<string,string> Cfg::nextSession() {
+pair<string,string> Cfg::nextSession()
+{
 	currentSession = (currentSession + 1) % sessions.size();
 	return sessions[currentSession];
 }
+
