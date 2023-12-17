@@ -25,7 +25,7 @@ class Cfg;
 class SwitchUser
 {
 public:
-	SwitchUser(struct passwd *pw, Cfg *c, const std::string& display,
+	SwitchUser(struct passwd *pw, Cfg *c, const char* display,
 			   char** _env);
 	~SwitchUser();
 	void Login(const char* cmd, const char* mcookie);
@@ -38,6 +38,7 @@ private:
 	void SetClientAuth(const char* mcookie);
 	Cfg* cfg;
 	struct passwd *Pw;
+	const char* DisplayName;
 
 	char** env;
 };
