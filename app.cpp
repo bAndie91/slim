@@ -272,14 +272,12 @@ void App::Run()
 {
 	DisplayName = DISPLAY;
 
-#ifdef XNEST_DEBUG
 	char* p = getenv("DISPLAY");
 	if (p && p[0])
 	{
 		DisplayName = p;
 		cout << "Using display name " << DisplayName << endl;
 	}
-#endif
 
 	/* Read configuration and theme */
 	if ( cfg == 0 )
@@ -707,8 +705,13 @@ void App::Login()
 			ck.open_session(DisplayName, pw->pw_uid);
 		}
 		catch(Ck::Exception &e) {
+#ifdef USE_PAM
+			logStream << APPNAME << ": Consolekit::" << e << endl;
+			logStream << APPNAME << ": falling back to PAM session" << endl;
+#else
 			logStream << APPNAME << ": " << e << endl;
 			exit(ERR_EXIT);
+#endif
 		}
 	}
 #endif
@@ -723,7 +726,7 @@ void App::Login()
 		char** child_env = pam.getenvlist();
 
 # ifdef USE_CONSOLEKIT
-		if (consolekit_support_enabled)
+		if ( consolekit_support_enabled && ck.get_xdg_session_cookie() )
 		{
 			char** old_env = child_env;
 
@@ -822,7 +825,8 @@ void App::Login()
 	if (consolekit_support_enabled)
 	{
 		try {
-			ck.close_session();
+		  	if (ck.get_xdg_session_cookie())
+				ck.close_session();
 		}
 		catch(Ck::Exception &e) {
 			logStream << APPNAME << ": " << e << endl;
