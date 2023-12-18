@@ -784,6 +784,10 @@ void Panel::ShowText()
 
 	welcome_x = Cfg::absolutepos(cfgX, image->Width(), extents.width);
 	welcome_y = Cfg::absolutepos(cfgY, image->Height(), extents.height);
+	if (mode == Mode_Lock) {
+		// In slimlock, the window we draw on is always the root... (see above)
+		welcome_y += Y;
+	}
 	if (welcome_x >= 0 && welcome_y >= 0) {
 		SlimDrawString8 (draw, &welcomecolor, welcomefont,
 						 welcome_x, welcome_y,
@@ -799,17 +803,23 @@ void Panel::ShowText()
 						strlen(msg.c_str()), &extents);
 		cfgX = cfg->getOption("password_x");
 		cfgY = cfg->getOption("password_y");
+
 		int shadowXOffset = cfg->getIntOption("username_shadow_xoffset");
 		int shadowYOffset = cfg->getIntOption("username_shadow_yoffset");
 		password_x = Cfg::absolutepos(cfgX, image->Width(), extents.width);
 		password_y = Cfg::absolutepos(cfgY, image->Height(), extents.height);
+		if (mode == Mode_Lock) {
+			// In slimlock, the window we draw on is always the root... (see above)
+			password_x += X;
+			password_y += Y;
+		}
 		if (password_x >= 0 && password_y >= 0){
 			SlimDrawString8 (draw, &entercolor, enterfont, password_x, password_y,
 							 msg, &entershadowcolor, shadowXOffset, shadowYOffset);
 		}
 	}
 
-	if ((!singleInputMode|| field == Get_Name) && mode != Mode_Lock ) {
+	if ((!singleInputMode|| field == Get_Name) /* && mode != Mode_Lock */) {
 		msg = cfg->getOption("username_msg");
 		XftTextExtents8(Dpy, enterfont, (XftChar8*)msg.c_str(),
 						strlen(msg.c_str()), &extents);
@@ -819,6 +829,11 @@ void Panel::ShowText()
 		int shadowYOffset = cfg->getIntOption("username_shadow_yoffset");
 		username_x = Cfg::absolutepos(cfgX, image->Width(), extents.width);
 		username_y = Cfg::absolutepos(cfgY, image->Height(), extents.height);
+		if (mode == Mode_Lock) {
+			// In slimlock, the window we draw on is always the root... (see above)
+			username_x += X;
+			username_y += Y;
+		}
 		if (username_x >= 0 && username_y >= 0){
 			SlimDrawString8 (draw, &entercolor, enterfont, username_x, username_y,
 							 msg, &entershadowcolor, shadowXOffset, shadowYOffset);
