@@ -698,6 +698,7 @@ void App::Login()
 		pam.setenv("DISPLAY", DisplayName);
 		pam.setenv("MAIL", maildir.c_str());
 		pam.setenv("XAUTHORITY", xauthority.c_str());
+		pam.setenv("SLIM_CONFIG", getenv("SLIM_CONFIG"));
 	}
 	catch(PAM::Exception& e){
 		logStream << APPNAME << ": " << e << endl;
