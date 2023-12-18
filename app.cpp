@@ -81,13 +81,21 @@ int conv(int num_msg, const struct pam_message **msg,
 				{
 					case Panel::Console:
 					case Panel::Exit:
+					case Panel::Retry:
 						/* We should leave now! */
 						result = PAM_CONV_ERR;
 						break;
-
+					
 					default:
 						panel->EventHandler(Panel::Get_Passwd);
-						(*resp)[i].resp=strdup(panel->GetPasswd().c_str());
+						switch (panel->getAction())
+						{
+							case Panel::Retry:
+								result = PAM_CONV_ERR;
+								break;
+							default:
+								(*resp)[i].resp=strdup(panel->GetPasswd().c_str());
+						}
 						break;
 				}
 				break;

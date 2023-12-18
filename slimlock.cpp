@@ -112,7 +112,9 @@ int main(int argc, char **argv)
 
 	/* Read configuration and theme */
 	cfg = new Cfg;
-	cfg->readConf(CFGFILE);
+	char * cfg_file = getenv("SLIM_CONFIG");
+	if(cfg_file == NULL) cfg_file = CFGFILE;
+	cfg->readConf(cfg_file);
 	cfg->readConf(SLIMLOCKCFG);
 	string themeName = "";
 	string themebase = "";

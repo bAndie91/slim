@@ -59,7 +59,8 @@ public:
 		Reboot,
 		Halt,
 		Exit,
-		Suspend
+		Suspend,
+		Retry
 	};
 
 	enum FieldType {

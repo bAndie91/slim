@@ -606,6 +606,21 @@ bool Panel::OnKeyPress(XEvent& event)
 				logStream << APPNAME << ": screenshot_cmd failed" << endl;
 			return true;
 
+		case XK_Escape:
+			action = Retry;
+			return false;
+		
+		case XK_Tab:
+			if (field==Get_Name)
+			{
+				/* Don't allow an empty username */
+				if (NameBuffer.empty())
+					return true;
+				action = Login;
+				return false;
+			}
+			break;
+
 		case XK_Return:
 		case XK_KP_Enter:
 			if (field==Get_Name)
