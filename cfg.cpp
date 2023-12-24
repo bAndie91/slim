@@ -112,8 +112,12 @@ Cfg::Cfg()
 	options.insert(option("msg_shadow_color","#FFFFFF"));
 
 	options.insert(option("session_msg","Session:"));
+	options.insert(option("session_prev_msg","Session."));
+	options.insert(option("session_next_msg","Session."));
 	options.insert(option("session_font","Verdana:size=16:bold"));
 	options.insert(option("session_color","#FFFFFF"));
+	options.insert(option("session_prev_color","grey"));
+	options.insert(option("session_next_color","grey"));
 	options.insert(option("session_x","50%"));
 	options.insert(option("session_y","90%"));
 	options.insert(option("session_shadow_xoffset", "0"));
@@ -437,6 +441,18 @@ pair<string,string> Cfg::nextSession()
 {
 	currentSession = (currentSession + 1) % sessions.size();
 	return sessions[currentSession];
+}
+
+pair<string,string> Cfg::previousSession()
+{
+	int sess = (currentSession - 1) % sessions.size();
+	return sessions[sess];
+}
+
+pair<string,string> Cfg::followingSession()
+{
+	int sess = (currentSession + 1) % sessions.size();
+	return sessions[sess];
 }
 
 

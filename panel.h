@@ -134,7 +134,7 @@ private:
 	XftFont *welcomefont;
 	XftColor welcomecolor;
 	XftFont *sessionfont;
-	XftColor sessioncolor;
+	XftColor sessioncolor, sessionprevcolor, sessionnextcolor;
 	XftColor sessionshadowcolor;
 	XftColor welcomeshadowcolor;
 	XftFont *enterfont;
@@ -184,6 +184,8 @@ private:
 	/* Session handling */
 	std::string session_name;
     std::string session_exec;
+	std::string session_name_prev;
+	std::string session_name_next;
 };
 
 #endif /* _PANEL_H_ */

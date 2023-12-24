@@ -101,6 +101,10 @@ Panel::Panel(Display* dpy, int scr, Window root, Cfg* config,
 	XftColorAllocName(Dpy, visual, colormap,
 					  cfg->getOption("session_color").c_str(), &sessioncolor);
 	XftColorAllocName(Dpy, visual, colormap,
+					  cfg->getOption("session_prev_color").c_str(), &sessionprevcolor);
+	XftColorAllocName(Dpy, visual, colormap,
+					  cfg->getOption("session_next_color").c_str(), &sessionnextcolor);
+	XftColorAllocName(Dpy, visual, colormap,
 					  cfg->getOption("session_shadow_color").c_str(), &sessionshadowcolor);
 
 	/* Load properties from config / theme */
@@ -223,6 +227,8 @@ Panel::~Panel()
 	XftColorFree(Dpy, visual, colormap, &entershadowcolor);
 	XftColorFree(Dpy, visual, colormap, &msgcolor);
 	XftColorFree(Dpy, visual, colormap, &msgshadowcolor);
+	XftColorFree(Dpy, visual, colormap, &sessionprevcolor);
+	XftColorFree(Dpy, visual, colormap, &sessionnextcolor);
 	XftColorFree(Dpy, visual, colormap, &sessioncolor);
 	XftColorFree(Dpy, visual, colormap, &sessionshadowcolor);
 
@@ -864,6 +870,8 @@ void Panel::SwitchSession()
 	pair<string,string> ses = cfg->nextSession();
 	session_name = ses.first;
 	session_exec = ses.second;
+	session_name_prev = cfg->previousSession().first;
+	session_name_next = cfg->followingSession().first;
 	if (session_name.size() > 0) {
 		ShowSession();
 	}
@@ -895,6 +903,15 @@ void Panel::ShowSession()
 					currsession,
 					&sessionshadowcolor,
 					shadowXOffset, shadowYOffset);
+	// TODO: replace hardcoded vertical shift values to put prev and next session names below and above current one
+	SlimDrawString8(draw, &sessionprevcolor, sessionfont, x, y-24,
+					cfg->getOption("session_prev_msg") + " " + session_name_prev,
+					&sessionshadowcolor,
+					0, 0);
+	SlimDrawString8(draw, &sessionnextcolor, sessionfont, x, y+24,
+					cfg->getOption("session_next_msg") + " " + session_name_next,
+					&sessionshadowcolor,
+					0, 0);
 	XFlush(Dpy);
 	XftDrawDestroy(draw);
 }
