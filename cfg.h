@@ -43,7 +43,8 @@ public:
 	static std::string Trim(const std::string &s);
 
     std::pair<std::string,std::string> nextSession();
-    std::pair<std::string,std::string> previousSession();
+    std::pair<std::string,std::string> prevSession();
+    std::pair<std::string,std::string> precedentSession();
     std::pair<std::string,std::string> followingSession();
 	static std::string findValidRandomTheme(const std::string &set);
 

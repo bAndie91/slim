@@ -443,9 +443,15 @@ pair<string,string> Cfg::nextSession()
 	return sessions[currentSession];
 }
 
-pair<string,string> Cfg::previousSession()
+pair<string,string> Cfg::prevSession()
 {
-	int sess = (currentSession - 1) % sessions.size();
+	currentSession = (currentSession + sessions.size() - 1) % sessions.size();
+	return sessions[currentSession];
+}
+
+pair<string,string> Cfg::precedentSession()
+{
+	int sess = (currentSession + sessions.size() - 1) % sessions.size();
 	return sessions[sess];
 }
 

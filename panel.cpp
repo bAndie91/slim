@@ -603,7 +603,12 @@ bool Panel::OnKeyPress(XEvent& event)
 	switch(keysym){
 		case XK_F1:
 			if ( mode != Mode_Lock )	// Can't change session in a screen lock
-				SwitchSession();
+				SwitchSession(+1);
+			return true;
+
+		case XK_F2:
+			if ( mode != Mode_Lock )	// Can't change session in a screen lock
+				SwitchSession(-1);
 			return true;
 
 		case XK_F11:
@@ -865,12 +870,14 @@ string Panel::getSession()
 
 
 /* choose next available session type. Not used in lock mode */
-void Panel::SwitchSession()
+void Panel::SwitchSession(int dir)
 {
-	pair<string,string> ses = cfg->nextSession();
+	pair<string,string> ses;
+	if(dir > 0) ses = cfg->nextSession();
+	else ses = cfg->prevSession();
 	session_name = ses.first;
 	session_exec = ses.second;
-	session_name_prev = cfg->previousSession().first;
+	session_name_prev = cfg->precedentSession().first;
 	session_name_next = cfg->followingSession().first;
 	if (session_name.size() > 0) {
 		ShowSession();

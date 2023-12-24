@@ -91,7 +91,7 @@ public:
 	void SetName(const std::string &name);
 	const std::string& GetName(void) const;
 	const std::string& GetPasswd(void) const;
-	void SwitchSession();
+	void SwitchSession(int);
 
 	Atom BackgroundPixmapId;	// from XInternAtom -- does it need to be a member var?
 	void setBackground(void);
