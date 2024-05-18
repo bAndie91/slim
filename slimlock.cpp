@@ -89,17 +89,19 @@ int main(int argc, char **argv)
 	if (prev_fn == SIG_IGN)
 		signal(SIGTERM, SIG_IGN);
 
+	const char *DisplayName = getenv("DISPLAY");
+	if (!DisplayName)
+		DisplayName = DISPLAY;
+
 	// create a lock file to solve mutliple instances problem
 	// /var/lock used to be the place to put this, now it's /run/lock
 	// ...i think
-	struct stat statbuf;
 	int lock_file;
-
-	// try /run/lock first, since i believe it's preferred
-	if (!stat("/run/lock", &statbuf))
-		lock_file = open ( "/run/lock/" APPNAME ".lock", O_CREAT | O_RDWR, 0666);
-	else
-		lock_file = open ( "/var/lock/" APPNAME ".lock", O_CREAT | O_RDWR, 0666);
+	char* lockfilepath = new char[128];
+	
+	if(snprintf(lockfilepath, 128, "/var/lock/" APPNAME "-%s.lock", DisplayName) >= 128) abort();
+	
+	lock_file = open (lockfilepath, O_CREAT | O_RDWR, 0666);
 
 	int rc = flock(lock_file, LOCK_EX | LOCK_NB);
 
@@ -155,10 +157,6 @@ int main(int argc, char **argv)
 			loaded = true;
 		}
 	}
-
-	const char *DisplayName = getenv("DISPLAY");
-	if (!DisplayName)
-		DisplayName = DISPLAY;
 
 	Dpy = XOpenDisplay(DisplayName);
 	if ( Dpy == 0 )
