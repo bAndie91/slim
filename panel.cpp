@@ -47,16 +47,10 @@ Panel::Panel(Display* dpy, int scr, Window root, Cfg* config,
 	}
 	else
 	{
-		/* The existing behaviour in DM mode was to always use the full 
-		 * screen size */
-		viewport.x = 0;
-		viewport.y = 0;
-		// AFAICT the following two lines, used in GetPrimaryViewport, do
-		// exactly the same as the ones that follow, which were used elsewhere
-		//viewport.width = DisplayWidth(Dpy, Scr);
-		//viewport.height = DisplayHeight(Dpy, Scr);
-		viewport.width = XWidthOfScreen(ScreenOfDisplay(Dpy, Scr));
-		viewport.height = XHeightOfScreen(ScreenOfDisplay(Dpy, Scr));
+		/* DM mode: confine the login screen to the primary monitor instead
+		 * of stretching it across the whole (multi-monitor) X screen. The
+		 * other monitors only get the background colour. */
+		viewport = GetPrimaryViewport();
 	}
 
 	/* Init GC */
@@ -253,6 +247,31 @@ Panel::~Panel()
 void Panel::setBackground(void)
 {
 	Pixmap p = bgImg->createPixmap(Dpy, Scr, Root);
+
+	if (mode == Mode_DM)
+	{
+		/* bgImg only covers the viewport: put it at the viewport's place on
+		 * a full-screen pixmap, so it is not tiled over the other monitors */
+		int sw = XWidthOfScreen(ScreenOfDisplay(Dpy, Scr));
+		int sh = XHeightOfScreen(ScreenOfDisplay(Dpy, Scr));
+		if (viewport.x != 0 || viewport.y != 0
+			|| viewport.width != (unsigned int)sw
+			|| viewport.height != (unsigned int)sh)
+		{
+			Pixmap full = XCreatePixmap(Dpy, Root, sw, sh,
+										DefaultDepth(Dpy, Scr));
+			GC gc = XCreateGC(Dpy, Root, 0, 0);
+			XSetForeground(Dpy, gc,
+				GetColor(cfg->getOption("background_color").c_str()));
+			XFillRectangle(Dpy, full, gc, 0, 0, sw, sh);
+			XCopyArea(Dpy, p, full, gc, 0, 0, viewport.width, viewport.height,
+					  viewport.x, viewport.y);
+			XFreeGC(Dpy, gc);
+			XFreePixmap(Dpy, p);
+			p = full;
+		}
+	}
+
 	XSetWindowBackgroundPixmap(Dpy, Root, p);
 	XChangeProperty(Dpy, Root, BackgroundPixmapId, XA_PIXMAP, 32,
 				PropModeReplace, (unsigned char *)&p, 1);
@@ -288,7 +307,7 @@ void Panel::HideCursor()
 void Panel::OpenPanel()
 {
 	/* Create window */
-	Win = XCreateSimpleWindow(Dpy, Root, X, Y,
+	Win = XCreateSimpleWindow(Dpy, Root, viewport.x + X, viewport.y + Y,
 							  image->Width(),
 							  image->Height(),
 							  0, GetColor("white"), GetColor("white"));
@@ -301,7 +320,7 @@ void Panel::OpenPanel()
 
 	/* Show window */
 	XMapWindow(Dpy, Win);
-	XMoveWindow(Dpy, Win, X, Y); /* override wm positioning (for tests) */
+	XMoveWindow(Dpy, Win, viewport.x + X, viewport.y + Y); /* override wm positioning (for tests) */
 
 	/* Grab keyboard */
 	XGrabKeyboard(Dpy, Win, False, GrabModeAsync, GrabModeAsync, CurrentTime);
@@ -516,7 +535,8 @@ void Panel::EventHandler(const Panel::FieldType& curfield)
 						MsgExtents.y, MsgExtents.width+1,
 						MsgExtents.height+2));
 				else
-					XClearArea(Dpy, Root, MsgExtents.x, MsgExtents.y,
+					XClearArea(Dpy, Root, viewport.x + MsgExtents.x,
+						viewport.y + MsgExtents.y,
 						MsgExtents.width+1, MsgExtents.height+2, false);
 				MsgExtents.width = 0;
 			}
@@ -929,10 +949,9 @@ void Panel::SlimDrawString8(XftDraw *d, XftColor *color, XftFont *font,
 							XftColor* shadowColor,
 							int xOffset, int yOffset)
 {
-	if (mode == Mode_Lock) {
-		x += viewport.x;
-		y += viewport.y;
-	}
+	// Positions are viewport-relative; the text is drawn on the root window
+	x += viewport.x;
+	y += viewport.y;
 
 	if (xOffset && yOffset) {
 		XftDrawStringUtf8(d, shadowColor, font, x+xOffset, y+yOffset,
@@ -988,78 +1007,58 @@ const string& Panel::GetPasswd(void) const
 
 
 /**
- * Identify the viewport (physical screen?) to draw on. This allows slimlock
- * to handle Xinerama-type multi-monitor setups. Not currently used by slim
+ * Identify the viewport (the primary monitor) to draw on, so that slim and
+ * slimlock handle multi-monitor setups instead of spanning the whole X screen.
+ * Falls back to the full screen if RandR gives no usable monitor.
  */
 Rectangle Panel::GetPrimaryViewport()
 {
-	Rectangle fallback;
-	Rectangle result;
+	Rectangle result(0, 0, DisplayWidth(Dpy, Scr), DisplayHeight(Dpy, Scr));
 
-	RROutput primary;
-	XRROutputInfo *primary_info;
-	XRRScreenResources *resources;
-	XRRCrtcInfo *crtc_info;
-
-    int crtc;
-
-	fallback.x = 0;
-	fallback.y = 0;
-	fallback.width = DisplayWidth(Dpy, Scr);
-	fallback.height = DisplayHeight(Dpy, Scr);
-
-	resources = XRRGetScreenResources(Dpy, Win);
+	XRRScreenResources *resources = XRRGetScreenResources(Dpy, Root);
 	if (!resources)
 	{
 		cerr << "XRRGetScreenResources failed\n";
-	    return fallback;
+		return result;
 	}
 
-	primary = XRRGetOutputPrimary(Dpy, Win);
-	if (!primary) {
-	    // No "primary" defined (by the WM, usually) but could still have
-	    // multiple monitors or setups, so default to the first output.
-	    primary = resources->outputs[0];
+	// The output flagged primary (usually by the WM or xrandr --primary) is
+	// tried first. When none is set, or it is not driving a monitor, take the
+	// first output that is.
+	RROutput primary = XRRGetOutputPrimary(Dpy, Root);
+
+	for (int i = -1; i < resources->noutput; i++)
+	{
+		RROutput output = (i < 0) ? primary : resources->outputs[i];
+		if (!output)
+			continue;
+
+		XRROutputInfo *info = XRRGetOutputInfo(Dpy, resources, output);
+		if (!info)
+			continue;
+
+		bool found = false;
+		if (info->crtc)
+		{
+			XRRCrtcInfo *crtc = XRRGetCrtcInfo(Dpy, resources, info->crtc);
+			if (crtc)
+			{
+				if (crtc->width > 0 && crtc->height > 0)
+				{
+					result = Rectangle(crtc->x, crtc->y,
+									   crtc->width, crtc->height);
+					found = true;
+				}
+				XRRFreeCrtcInfo(crtc);
+			}
+		}
+		XRRFreeOutputInfo(info);
+
+		if (found)
+			break;
 	}
 
-	primary_info = XRRGetOutputInfo(Dpy, resources, primary);
-	if (!primary_info) {
-		cerr << "XRRGetOutputInfo failed\n";
-	    XRRFreeScreenResources(resources);
-	    return fallback;
-	}
-
-    // Fixes bug with multiple monitors.  Just pick first monitor if 
-    // XRRGetOutputInfo gives returns bad value for crtc.
-    if (primary_info->crtc < 1) {
-        if (primary_info->ncrtc > 0) {
-           crtc = primary_info->crtcs[0];
-        } else {
-            cerr << "Cannot get crtc from xrandr.\n";
-            exit(EXIT_FAILURE);
-        }
-    } else {
-        crtc = primary_info->crtc;
-    }
-
-	crtc_info = XRRGetCrtcInfo(Dpy, resources, crtc);
-
-	if (!crtc_info) {
-		cerr << "XRRGetCrtcInfo failed\n";
-	    XRRFreeOutputInfo(primary_info);
-	    XRRFreeScreenResources(resources);
-	    return fallback;
-	}
-
-	result.x = crtc_info->x;
-	result.y = crtc_info->y;
-	result.width = crtc_info->width;
-	result.height = crtc_info->height;
-
-	XRRFreeCrtcInfo(crtc_info);
-	XRRFreeOutputInfo(primary_info);
 	XRRFreeScreenResources(resources);
-
 	return result;
 }
 
