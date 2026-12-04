@@ -105,8 +105,8 @@ Cfg::Cfg()
 
 	options.insert(option("msg_font","Verdana:size=16:bold"));
 	options.insert(option("msg_color","#FFFFFF"));
-	options.insert(option("msg_x","40"));
-	options.insert(option("msg_y","40"));
+	options.insert(option("msg_x","auto"));	/* auto: below the panel */
+	options.insert(option("msg_y","auto"));
 	options.insert(option("msg_shadow_xoffset", "0"));
 	options.insert(option("msg_shadow_yoffset", "0"));
 	options.insert(option("msg_shadow_color","#FFFFFF"));
@@ -118,8 +118,8 @@ Cfg::Cfg()
 	options.insert(option("session_color","#FFFFFF"));
 	options.insert(option("session_prev_color","grey"));
 	options.insert(option("session_next_color","grey"));
-	options.insert(option("session_x","50%"));
-	options.insert(option("session_y","90%"));
+	options.insert(option("session_x","auto"));	/* auto: centred on the panel */
+	options.insert(option("session_y","auto"));	/* auto: above the panel */
 	options.insert(option("session_shadow_xoffset", "0"));
 	options.insert(option("session_shadow_yoffset", "0"));
 	options.insert(option("session_shadow_color","#FFFFFF"));

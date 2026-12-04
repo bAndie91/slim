@@ -47,11 +47,16 @@ Panel::Panel(Display* dpy, int scr, Window root, Cfg* config,
 	}
 	else
 	{
-		/* DM mode: confine the login screen to the primary monitor instead
+		/* DM mode: lay the login screen out on the primary monitor instead
 		 * of stretching it across the whole (multi-monitor) X screen. The
-		 * other monitors only get the background colour. */
+		 * other monitors get a clone of it, see AddCloneViews(). */
 		viewport = GetPrimaryViewport();
 	}
+
+	monitors.assign(1, viewport);
+	views.assign(1, viewport);
+	if (mode == Mode_DM)
+		AddCloneViews();
 
 	/* Init GC */
 	XGCValues gcv;
@@ -250,11 +255,11 @@ void Panel::setBackground(void)
 
 	if (mode == Mode_DM)
 	{
-		/* bgImg only covers the viewport: put it at the viewport's place on
-		 * a full-screen pixmap, so it is not tiled over the other monitors */
+		/* bgImg only covers the viewport: put it at the place of every view
+		 * on a full-screen pixmap, so it is not tiled over the monitors */
 		int sw = XWidthOfScreen(ScreenOfDisplay(Dpy, Scr));
 		int sh = XHeightOfScreen(ScreenOfDisplay(Dpy, Scr));
-		if (viewport.x != 0 || viewport.y != 0
+		if (views.size() > 1 || viewport.x != 0 || viewport.y != 0
 			|| viewport.width != (unsigned int)sw
 			|| viewport.height != (unsigned int)sh)
 		{
@@ -264,8 +269,18 @@ void Panel::setBackground(void)
 			XSetForeground(Dpy, gc,
 				GetColor(cfg->getOption("background_color").c_str()));
 			XFillRectangle(Dpy, full, gc, 0, 0, sw, sh);
-			XCopyArea(Dpy, p, full, gc, 0, 0, viewport.width, viewport.height,
-					  viewport.x, viewport.y);
+			for (size_t i = 0; i < views.size(); i++)
+			{
+				/* a view may be larger than its monitor: don't touch the
+				 * neighbours */
+				XRectangle clip = { (short)monitors[i].x, (short)monitors[i].y,
+									(unsigned short)monitors[i].width,
+									(unsigned short)monitors[i].height };
+				XSetClipRectangles(Dpy, gc, 0, 0, &clip, 1, Unsorted);
+				XCopyArea(Dpy, p, full, gc, 0, 0,
+						  viewport.width, viewport.height,
+						  views[i].x, views[i].y);
+			}
 			XFreeGC(Dpy, gc);
 			XFreePixmap(Dpy, p);
 			p = full;
@@ -277,6 +292,7 @@ void Panel::setBackground(void)
 				PropModeReplace, (unsigned char *)&p, 1);
 
 	XClearWindow(Dpy, Root);
+	DrawSession();
 
 	XFlush(Dpy);
 }
@@ -306,21 +322,34 @@ void Panel::HideCursor()
 /* Open the login panel. Not used by slimlock */
 void Panel::OpenPanel()
 {
-	/* Create window */
-	Win = XCreateSimpleWindow(Dpy, Root, viewport.x + X, viewport.y + Y,
-							  image->Width(),
-							  image->Height(),
-							  0, GetColor("white"), GetColor("white"));
+	/* Create the window of every view. Only the first one (the primary
+	 * monitor) takes input, the others are filled by MirrorPanel(). */
+	for (size_t i = 0; i < views.size(); i++)
+	{
+		int wx = views[i].x + X;
+		int wy = views[i].y + Y;
 
-	/* Events */
-	XSelectInput(Dpy, Win, ExposureMask | KeyPressMask);
+		Window w = XCreateSimpleWindow(Dpy, Root, wx, wy,
+									   image->Width(),
+									   image->Height(),
+									   0, GetColor("white"), GetColor("white"));
 
-	/* Set background */
-	XSetWindowBackgroundPixmap(Dpy, Win, PanelPixmap);
+		/* Events */
+		if (i == 0)
+			XSelectInput(Dpy, w, ExposureMask | KeyPressMask);
 
-	/* Show window */
-	XMapWindow(Dpy, Win);
-	XMoveWindow(Dpy, Win, viewport.x + X, viewport.y + Y); /* override wm positioning (for tests) */
+		/* Set background */
+		XSetWindowBackgroundPixmap(Dpy, w, PanelPixmap);
+
+		/* Show window */
+		XMapWindow(Dpy, w);
+		XMoveWindow(Dpy, w, wx, wy); /* override wm positioning (for tests) */
+
+		if (i == 0)
+			Win = w;
+		else
+			cloneWins.push_back(w);
+	}
 
 	/* Grab keyboard */
 	XGrabKeyboard(Dpy, Win, False, GrabModeAsync, GrabModeAsync, CurrentTime);
@@ -331,9 +360,57 @@ void Panel::OpenPanel()
 void Panel::ClosePanel()
 {
 	XUngrabKeyboard(Dpy, CurrentTime);
+	for (size_t i = 0; i < cloneWins.size(); i++)
+		XDestroyWindow(Dpy, cloneWins[i]);
+	cloneWins.clear();
 	XUnmapWindow(Dpy, Win);
 	XDestroyWindow(Dpy, Win);
 	XFlush(Dpy);
+}
+
+/* Copy the panel to its clones on the other monitors */
+void Panel::MirrorPanel()
+{
+	for (size_t i = 0; i < cloneWins.size(); i++)
+		XCopyArea(Dpy, Win, cloneWins[i], TextGC, 0, 0,
+				  image->Width(), image->Height(), 0, 0);
+	if (!cloneWins.empty())
+		XFlush(Dpy);
+}
+
+/* Layout of the text around the panel: the session selector goes above it, the
+ * messages below it. Distance of the text from the panel edge, and the least
+ * distance from the screen edge (so it is never cropped). */
+static const int PanelTextGap = 20;
+static const int ScreenEdgeMargin = 12;
+
+/**
+ * Where a one-line message goes (text baseline, relative to the viewport).
+ * "auto" centres it on the panel, just below it; any other value is a position
+ * on the screen as usual.
+ */
+void Panel::MessagePos(const string& cfgX, const string& cfgY,
+					   const XftFont *f, const XGlyphInfo& extents,
+					   int& x, int& y) const
+{
+	if (cfgX == "auto")
+	{
+		x = X + ((int)image->Width() - (int)extents.width) / 2;
+		if (x < ScreenEdgeMargin)
+			x = ScreenEdgeMargin;
+	}
+	else
+		x = Cfg::absolutepos(cfgX, viewport.width, extents.width);
+
+	if (cfgY == "auto")
+	{
+		y = Y + image->Height() + PanelTextGap + f->ascent;
+		int maxY = (int)viewport.height - ScreenEdgeMargin - f->descent;
+		if (y > maxY)
+			y = maxY;
+	}
+	else
+		y = Cfg::absolutepos(cfgY, viewport.height, extents.height);
 }
 
 void Panel::WrongPassword(int timeout)
@@ -343,6 +420,7 @@ void Panel::WrongPassword(int timeout)
 	if ( mode != Mode_Lock )
 	{
 		XClearWindow(Dpy, Root);
+		DrawSession();
 	}
 
 #if 0
@@ -361,8 +439,8 @@ void Panel::WrongPassword(int timeout)
 	string cfgY = cfg->getOption("passwd_feedback_y");
 	int shadowXOffset = cfg->getIntOption("msg_shadow_xoffset");
 	int shadowYOffset = cfg->getIntOption("msg_shadow_yoffset");
-	int msg_x = Cfg::absolutepos(cfgX, viewport.width, MsgExtents.width);
-	int msg_y = Cfg::absolutepos(cfgY, viewport.height, MsgExtents.height);
+	int msg_x, msg_y;
+	MessagePos(cfgX, cfgY, msgfont, MsgExtents, msg_x, msg_y);
 
 	MsgExtents.x = msg_x;
 	MsgExtents.y = msg_y - MsgExtents.height;
@@ -417,8 +495,7 @@ void Panel::Message(const string& text)
 	int shadowYOffset = cfg->getIntOption("msg_shadow_yoffset");
 	int msg_x, msg_y;
 
-	msg_x = Cfg::absolutepos(cfgX, viewport.width, extents.width);
-	msg_y = Cfg::absolutepos(cfgY, viewport.height, extents.height);
+	MessagePos(cfgX, cfgY, msgfont, extents, msg_x, msg_y);
 
 	SlimDrawString8 (draw, &msgcolor, msgfont, msg_x, msg_y,
 					 text,
@@ -528,6 +605,7 @@ void Panel::EventHandler(const Panel::FieldType& curfield)
 						break;
 				}
 			}
+			MirrorPanel();
 			if ( MsgExtents.width > 0 )
 			{
 				if (mode == Mode_Lock)
@@ -535,9 +613,10 @@ void Panel::EventHandler(const Panel::FieldType& curfield)
 						MsgExtents.y, MsgExtents.width+1,
 						MsgExtents.height+2));
 				else
-					XClearArea(Dpy, Root, viewport.x + MsgExtents.x,
-						viewport.y + MsgExtents.y,
-						MsgExtents.width+1, MsgExtents.height+2, false);
+					for (size_t i = 0; i < views.size(); i++)
+						XClearArea(Dpy, Root, views[i].x + MsgExtents.x,
+							views[i].y + MsgExtents.y,
+							MsgExtents.width+1, MsgExtents.height+2, false);
 				MsgExtents.width = 0;
 			}
 		}
@@ -587,6 +666,7 @@ void Panel::OnExpose(void)
 	XftDrawDestroy (draw);
 	TextCursor(SHOW);
 	ShowText();
+	MirrorPanel();
 }
 
 void Panel::EraseLastChar(std::string &formerString)
@@ -908,8 +988,20 @@ void Panel::SwitchSession(int dir)
 /* Display session type on the screen. Not used in lock mode */
 void Panel::ShowSession()
 {
-	string msg_x, msg_y;
 	XClearWindow(Dpy, Root);
+	DrawSession();
+}
+
+
+/* Draw the session selector on the root window, if a session was chosen. With
+ * the default session (none chosen) the screen shows nothing. Everything that
+ * clears the root window calls this to keep the selector visible. */
+void Panel::DrawSession()
+{
+	if (session_name.empty())
+		return;
+
+	string msg_x, msg_y;
 	string currsession = cfg->getOption("session_msg") + " " + session_name;
 	XGlyphInfo extents;
 
@@ -921,26 +1013,64 @@ void Panel::ShowSession()
 					currsession.length(), &extents);
 	msg_x = cfg->getOption("session_x");
 	msg_y = cfg->getOption("session_y");
-	int x = Cfg::absolutepos(msg_x, viewport.width, extents.width);
-	int y = Cfg::absolutepos(msg_y, viewport.height, extents.height);
 	int shadowXOffset = cfg->getIntOption("session_shadow_xoffset");
 	int shadowYOffset = cfg->getIntOption("session_shadow_yoffset");
+
+	// TODO: replace hardcoded vertical shift values to put prev and next session names below and above current one
+	const int lineShift = 24;
+	string prevText = cfg->getOption("session_prev_msg") + " " + session_name_prev;
+	string nextText = cfg->getOption("session_next_msg") + " " + session_name_next;
+	XGlyphInfo prevExtents, nextExtents;
+	XftTextExtents8(Dpy, sessionfont, reinterpret_cast<const XftChar8*>(prevText.c_str()),
+					prevText.length(), &prevExtents);
+	XftTextExtents8(Dpy, sessionfont, reinterpret_cast<const XftChar8*>(nextText.c_str()),
+					nextText.length(), &nextExtents);
+
+	const bool autoX = (msg_x == "auto" || msg_x == "-1");
+	const bool autoY = (msg_y == "auto" || msg_y == "-1");
+
+	int x, xPrev, xNext, y;
+	if (autoX)
+	{
+		// each line centred on the panel
+		x     = X + ((int)image->Width() - extents.width) / 2;
+		xPrev = X + ((int)image->Width() - prevExtents.width) / 2;
+		xNext = X + ((int)image->Width() - nextExtents.width) / 2;
+	}
+	else
+	{
+		x = xPrev = xNext = Cfg::absolutepos(msg_x, viewport.width, extents.width);
+	}
+	if (autoY)
+	{
+		// the three lines end right above the panel; but never cropped by
+		// the screen top
+		y = Y - PanelTextGap - sessionfont->descent - lineShift;
+		int minY = ScreenEdgeMargin + sessionfont->ascent + lineShift;
+		if (y < minY)
+			y = minY;
+	}
+	else
+	{
+		y = Cfg::absolutepos(msg_y, viewport.height, extents.height);
+	}
 
 	SlimDrawString8(draw, &sessioncolor, sessionfont, x, y,
 					currsession,
 					&sessionshadowcolor,
 					shadowXOffset, shadowYOffset);
-	// TODO: replace hardcoded vertical shift values to put prev and next session names below and above current one
-	SlimDrawString8(draw, &sessionprevcolor, sessionfont, x, y-24,
-					cfg->getOption("session_prev_msg") + " " + session_name_prev,
+	SlimDrawString8(draw, &sessionprevcolor, sessionfont, xPrev, y-lineShift,
+					prevText,
 					&sessionshadowcolor,
-					0, 0);
-	SlimDrawString8(draw, &sessionnextcolor, sessionfont, x, y+24,
-					cfg->getOption("session_next_msg") + " " + session_name_next,
+					shadowXOffset, shadowYOffset);
+	SlimDrawString8(draw, &sessionnextcolor, sessionfont, xNext, y+lineShift,
+					nextText,
 					&sessionshadowcolor,
-					0, 0);
+					shadowXOffset, shadowYOffset);
 	XFlush(Dpy);
 	XftDrawDestroy(draw);
+	XftFontClose(Dpy, sessionfont);
+	sessionfont = NULL;
 }
 
 
@@ -949,18 +1079,27 @@ void Panel::SlimDrawString8(XftDraw *d, XftColor *color, XftFont *font,
 							XftColor* shadowColor,
 							int xOffset, int yOffset)
 {
-	// Positions are viewport-relative; the text is drawn on the root window
-	x += viewport.x;
-	y += viewport.y;
+	// Text for the panel window is panel-relative. Text for the root window
+	// (also the whole slimlock screen) is viewport-relative and is drawn on
+	// every view.
+	const bool onRoot = (XftDrawDrawable(d) == Root);
+	const size_t n = onRoot ? views.size() : 1;
 
-	if (xOffset && yOffset) {
-		XftDrawStringUtf8(d, shadowColor, font, x+xOffset, y+yOffset,
+	for (size_t i = 0; i < n; i++)
+	{
+		int dx = onRoot ? x + views[i].x : x;
+		int dy = onRoot ? y + views[i].y : y;
+
+		if (xOffset && yOffset) {
+			XftDrawStringUtf8(d, shadowColor, font, dx+xOffset, dy+yOffset,
+				reinterpret_cast<const FcChar8*>(str.c_str()), str.length());
+		}
+
+		XftDrawStringUtf8(d, color, font, dx, dy,
 			reinterpret_cast<const FcChar8*>(str.c_str()), str.length());
 	}
-
-	XftDrawStringUtf8(d, color, font, x, y,
-		reinterpret_cast<const FcChar8*>(str.c_str()), str.length());
 }
+
 
 Panel::ActionType Panel::getAction(void) const
 {
@@ -1060,6 +1199,52 @@ Rectangle Panel::GetPrimaryViewport()
 
 	XRRFreeScreenResources(resources);
 	return result;
+}
+
+
+static bool Overlap(const Rectangle& a, const Rectangle& b)
+{
+	return a.x < b.x + (int)b.width && b.x < a.x + (int)a.width
+		&& a.y < b.y + (int)b.height && b.y < a.y + (int)a.height;
+}
+
+/**
+ * Add a view for every other active monitor, to show a clone of the login
+ * screen on it: the viewport-sized layout of the primary monitor, centred on
+ * the monitor. Monitors that RandR already clones (overlapping ones) are
+ * skipped.
+ */
+void Panel::AddCloneViews()
+{
+	XRRScreenResources *resources = XRRGetScreenResources(Dpy, Root);
+	if (!resources)
+		return;
+
+	for (int i = 0; i < resources->ncrtc; i++)
+	{
+		XRRCrtcInfo *crtc = XRRGetCrtcInfo(Dpy, resources, resources->crtcs[i]);
+		if (!crtc)
+			continue;
+
+		if (crtc->noutput > 0 && crtc->width > 0 && crtc->height > 0)
+		{
+			Rectangle mon(crtc->x, crtc->y, crtc->width, crtc->height);
+			bool seen = false;
+			for (size_t j = 0; j < monitors.size(); j++)
+				seen = seen || Overlap(mon, monitors[j]);
+			if (!seen)
+			{
+				monitors.push_back(mon);
+				views.push_back(Rectangle(
+					mon.x + ((int)mon.width - (int)viewport.width) / 2,
+					mon.y + ((int)mon.height - (int)viewport.height) / 2,
+					viewport.width, viewport.height));
+			}
+		}
+		XRRFreeCrtcInfo(crtc);
+	}
+
+	XRRFreeScreenResources(resources);
 }
 
 

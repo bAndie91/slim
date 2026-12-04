@@ -4,11 +4,20 @@
 # Messages (ie: shutdown)
 msg_color               #FFFFFF
 msg_font                Verdana:size=18:bold:dpi=75
-msg_x                   50%
-msg_y                   40%
+msg_x                   auto
+msg_y                   auto
 msg_shadow_color #702342
 msg_shadow_xoffset 1
 msg_shadow_yoffset 1
+
+# Session list (F1/F2), same look as the messages
+session_color           #FFFFFF
+session_prev_color      #F2E4E8
+session_next_color      #F2E4E8
+session_font            Verdana:size=16:bold:dpi=75
+session_shadow_color    #702342
+session_shadow_xoffset  1
+session_shadow_yoffset  1
 
 # valid values: stretch, tile
 background_style        stretch

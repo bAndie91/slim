@@ -24,6 +24,7 @@
 #include <signal.h>
 #include <iostream>
 #include <string>
+#include <vector>
 
 #ifdef NEEDS_BASENAME
 #include <libgen.h>
@@ -106,6 +107,7 @@ private:
 	bool OnKeyPress(XEvent& event);
 	void ShowText();
 	void ShowSession();
+	void DrawSession();
 
 	void SlimDrawString8(XftDraw *d, XftColor *color, XftFont *font,
 							int x, int y, const std::string &str,
@@ -113,6 +115,11 @@ private:
 							int xOffset, int yOffset);
 
 	Rectangle GetPrimaryViewport();
+	void AddCloneViews();
+	void MessagePos(const std::string& cfgX, const std::string& cfgY,
+					const XftFont *f, const XGlyphInfo& extents,
+					int& x, int& y) const;
+	void MirrorPanel();
 	void ApplyBackground(Rectangle = Rectangle());
 
 	/* Private data */
@@ -150,7 +157,10 @@ private:
 	std::string HiddenPasswdBuffer;
 
 	/* screen stuff */
-	Rectangle viewport;
+	Rectangle viewport;				// the primary monitor, all layout is based on it
+	std::vector<Rectangle> monitors;	// active monitors, monitors[0] is viewport
+	std::vector<Rectangle> views;	// places of the (cloned) login screen, one per monitor
+	std::vector<Window> cloneWins;	// panel windows on the other monitors
 
 	/* Configuration */
 	int input_name_x;

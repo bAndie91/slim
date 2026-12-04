@@ -25,17 +25,20 @@ SUPPORTED FORMATS
 OPTIONS
     The following is an example slim.theme file    
     ----------------------------------------------------------------------
-    # Color, font, position for the messages (ie: shutting down)
+    # Color, font, position for the messages (ie: shutting down). The default,
+    # auto, puts them centred just below the panel.
     msg_color               #FFFFFF
     msg_font                Verdana:size=16:bold
-    msg_x                   50%
-    msg_y                   30
+    msg_x                   auto
+    msg_y                   auto
 
-    # Color, font, position for the session list
+    # Color, font, position for the session list. The default, auto, puts it
+    # centred just above the panel, so it stays near the login fields on
+    # every monitor.
     session_color           #FFFFFF
     session_font            Verdana:size=16:bold
-    session_x               50%
-    session_y               90%
+    session_x               auto
+    session_y               auto
 
     # style of background ('stretch', 'tile', 'center') and color
     background_style        stretch
@@ -87,9 +90,10 @@ OPTIONS
     password_msg            Please enter your password
     
     # Optional message to show on a failed login. Similar set of values
-    # to the above. Use -1 for the x & y to disable (default).
-    password_feedback_x     50%
-    password_feedback_y     165
+    # to the above; auto puts it centred just below the panel. Use -1 for
+    # the x & y to disable (default).
+    password_feedback_x     auto
+    password_feedback_y     auto
     password_feedback_msg	Authentication failed
     # The font and color are inherited from msg_xxx
     ----------------------------------------------------------------------
