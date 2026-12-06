@@ -114,8 +114,11 @@ Cfg::Cfg()
 	options.insert(option("session_msg","Session:"));
 	options.insert(option("session_prev_msg","Session."));
 	options.insert(option("session_next_msg","Session."));
-	options.insert(option("session_prev_hint","[F2]"));	/* key labels next to the */
-	options.insert(option("session_next_hint","[F1]"));	/* prev/next lines; none: no label */
+	options.insert(option("session_prev_key","F1"));	/* X keysym names; prev is the line above, */
+	options.insert(option("session_next_key","F2"));	/* next the one below */
+	options.insert(option("session_prev_hint","auto"));	/* labels right of the lines: auto: the key */
+	options.insert(option("session_next_hint","auto"));	/* in brackets; none: no label */
+	options.insert(option("session_hint","\xE2\x86\x95"));	/* current line: U+2195 up-down arrow; none: no label */
 	options.insert(option("session_font","Verdana:size=16:bold"));
 	options.insert(option("session_color","#FFFFFF"));
 	options.insert(option("session_prev_color","grey"));
@@ -447,6 +450,8 @@ pair<string,string> Cfg::nextSession()
 
 pair<string,string> Cfg::prevSession()
 {
+	if (currentSession < 0)		// none chosen yet: going back from the first wraps to the last
+		currentSession = 0;
 	currentSession = (currentSession + sessions.size() - 1) % sessions.size();
 	return sessions[currentSession];
 }

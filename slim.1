@@ -103,11 +103,13 @@ executes a custom command (by default takes a screenshot)
 .TP
 .B
 F1
-choose the next session type from the session list.
+choose the previous session type from the session list (the line above the
+current one).
 .TP
 .B
 F2
-choose the previous session type from the session list.
+choose the next session type from the session list (the line below). The two
+keys are configurable with the session_prev_key and session_next_key options.
 .SH BUGS
 When run as a daemon from OpenRC (and possibly other init systems), causing
 SLiM to quit can sometimes result in a blank screen and unresponsive computer.

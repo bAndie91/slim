@@ -40,10 +40,19 @@ OPTIONS
     session_x               auto
     session_y               auto
 
-    # The keys that go to the previous (above) and next (below) session are
-    # shown in a smaller font right of those lines. 'none' hides a label.
-    session_prev_hint       [F2]
-    session_next_hint       [F1]
+    # Keys that go to the previous session (the line above) and to the next
+    # one (below): X keysym names, e.g. F1, Up, Page_Up. They are not typed
+    # into the fields, so use keys that don't produce a character.
+    session_prev_key        F1
+    session_next_key        F2
+
+    # Labels in a smaller font right of the three session lines: the keys on
+    # the lines above and below ('auto' is the key name in brackets, or any
+    # text), and a sign of the stepping on the current line. 'none' hides a
+    # label.
+    session_prev_hint       auto
+    session_next_hint       auto
+    session_hint            ↕
 
     # style of background ('stretch', 'tile', 'center') and color
     background_style        stretch

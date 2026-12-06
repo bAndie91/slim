@@ -196,6 +196,10 @@ private:
     std::string session_exec;
 	std::string session_name_prev;
 	std::string session_name_next;
+	KeySym sessionPrevKey;	// keys that step the session list, and their names
+	KeySym sessionNextKey;
+	std::string sessionPrevKeyName;
+	std::string sessionNextKeyName;
 };
 
 #endif /* _PANEL_H_ */

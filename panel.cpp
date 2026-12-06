@@ -26,6 +26,23 @@
 
 using namespace std;
 
+/* The key an option names (an X keysym name such as F1 or Page_Up), and the
+ * name that is in effect. An invalid name is logged and the default is used. */
+static KeySym KeyOption(Cfg *cfg, const char *option, const char *fallback,
+						string& name)
+{
+	name = cfg->getOption(option);
+	KeySym key = XStringToKeysym(name.c_str());
+	if (key == NoSymbol)
+	{
+		logStream << APPNAME << ": unknown key '" << name << "' for "
+			<< option << ", using " << fallback << endl;
+		name = fallback;
+		key = XStringToKeysym(fallback);
+	}
+	return key;
+}
+
 Panel::Panel(Display* dpy, int scr, Window root, Cfg* config,
 			 const string& themedir, PanelType panel_mode)
 	: cfg(config), mode(panel_mode), Dpy(dpy), Scr(scr), Root(root),
@@ -118,6 +135,9 @@ Panel::Panel(Display* dpy, int scr, Window root, Cfg* config,
 		input_pass_x = input_name_x;
 		input_pass_y = input_name_y;
 	}
+
+	sessionPrevKey = KeyOption(cfg, "session_prev_key", "F1", sessionPrevKeyName);
+	sessionNextKey = KeyOption(cfg, "session_next_key", "F2", sessionNextKeyName);
 
 	/* Load panel and background image */
 	string panelpng = "";
@@ -388,6 +408,17 @@ static const int ScreenEdgeMargin = 12;
  * of the session lines, in a font this much smaller than the session font. */
 static const int SessionHintGap = 14;
 static const double SessionHintScale = 0.7;
+
+/* The label of a stepping key, from its option: "auto" is the name of the
+ * key in brackets, "none" is no label. */
+static string KeyHint(const string& value, const string& keyName)
+{
+	if (value == "none")
+		return "";
+	if (value == "auto")
+		return "[" + keyName + "]";
+	return value;
+}
 
 /* Open the font given by a fontconfig name, with its size scaled. A name that
  * gives no size is opened as it is. */
@@ -738,17 +769,15 @@ bool Panel::OnKeyPress(XEvent& event)
 	string formerString = "";
 
 	XLookupString(&event.xkey, &ascii, 1, &keysym, &compstatus);
+
+	if (keysym == sessionPrevKey || keysym == sessionNextKey)
+	{
+		if ( mode != Mode_Lock )	// Can't change session in a screen lock
+			SwitchSession(keysym == sessionPrevKey ? -1 : +1);
+		return true;
+	}
+
 	switch(keysym){
-		case XK_F1:
-			if ( mode != Mode_Lock )	// Can't change session in a screen lock
-				SwitchSession(+1);
-			return true;
-
-		case XK_F2:
-			if ( mode != Mode_Lock )	// Can't change session in a screen lock
-				SwitchSession(-1);
-			return true;
-
 		case XK_F11:
 			/* Take a screenshot */
 			if ( system(cfg->getOption("screenshot_cmd").c_str()) < 0 )
@@ -1109,15 +1138,15 @@ void Panel::DrawSession()
 					&sessionshadowcolor,
 					shadowXOffset, shadowYOffset);
 
-	// The keys that move the selection, as a small label right of the
-	// previous / next line (in one column, right of the widest line)
-	string prevHint = cfg->getOption("session_prev_hint");
-	string nextHint = cfg->getOption("session_next_hint");
-	if (prevHint == "none")
-		prevHint.clear();
-	if (nextHint == "none")
-		nextHint.clear();
-	if (!prevHint.empty() || !nextHint.empty())
+	// The keys that step the list, as small labels right of the previous and
+	// next lines, and a sign of the stepping on the current line: one column
+	// right of the widest line, each label centred on it
+	string prevHint = KeyHint(cfg->getOption("session_prev_hint"), sessionPrevKeyName);
+	string nextHint = KeyHint(cfg->getOption("session_next_hint"), sessionNextKeyName);
+	string currHint = cfg->getOption("session_hint");
+	if (currHint == "none")
+		currHint.clear();
+	if (!prevHint.empty() || !currHint.empty() || !nextHint.empty())
 	{
 		XftFont *hintfont = OpenScaledFont(Dpy, Scr,
 			cfg->getOption("session_font"), SessionHintScale);
@@ -1126,16 +1155,40 @@ void Panel::DrawSession()
 			right = xPrev + (int)prevExtents.width;
 		if (xNext + (int)nextExtents.width > right)
 			right = xNext + (int)nextExtents.width;
-		const int hintX = right + SessionHintGap;
 
-		SlimDrawString8(draw, &sessionprevcolor, hintfont, hintX, y-lineShift,
-						prevHint,
-						&sessionshadowcolor,
-						shadowXOffset, shadowYOffset);
-		SlimDrawString8(draw, &sessionnextcolor, hintfont, hintX, y+lineShift,
-						nextHint,
-						&sessionshadowcolor,
-						shadowXOffset, shadowYOffset);
+		XGlyphInfo prevHintExt, currHintExt, nextHintExt;
+		XftTextExtentsUtf8(Dpy, hintfont,
+			reinterpret_cast<const FcChar8*>(prevHint.c_str()),
+			prevHint.length(), &prevHintExt);
+		XftTextExtentsUtf8(Dpy, hintfont,
+			reinterpret_cast<const FcChar8*>(currHint.c_str()),
+			currHint.length(), &currHintExt);
+		XftTextExtentsUtf8(Dpy, hintfont,
+			reinterpret_cast<const FcChar8*>(nextHint.c_str()),
+			nextHint.length(), &nextHintExt);
+		int colWidth = prevHintExt.width;
+		if (currHintExt.width > colWidth)
+			colWidth = currHintExt.width;
+		if (nextHintExt.width > colWidth)
+			colWidth = nextHintExt.width;
+		const int hintCentre = right + SessionHintGap + colWidth / 2;
+
+		// the text is placed by its ink, not by its advance
+		if (!prevHint.empty())
+			SlimDrawString8(draw, &sessionprevcolor, hintfont,
+							hintCentre - (int)prevHintExt.width / 2 + prevHintExt.x,
+							y-lineShift, prevHint,
+							&sessionshadowcolor, shadowXOffset, shadowYOffset);
+		if (!currHint.empty())
+			SlimDrawString8(draw, &sessioncolor, hintfont,
+							hintCentre - (int)currHintExt.width / 2 + currHintExt.x,
+							y, currHint,
+							&sessionshadowcolor, shadowXOffset, shadowYOffset);
+		if (!nextHint.empty())
+			SlimDrawString8(draw, &sessionnextcolor, hintfont,
+							hintCentre - (int)nextHintExt.width / 2 + nextHintExt.x,
+							y+lineShift, nextHint,
+							&sessionshadowcolor, shadowXOffset, shadowYOffset);
 		XftFontClose(Dpy, hintfont);
 	}
 	XFlush(Dpy);
