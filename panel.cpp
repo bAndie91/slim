@@ -384,6 +384,44 @@ void Panel::MirrorPanel()
 static const int PanelTextGap = 20;
 static const int ScreenEdgeMargin = 12;
 
+/* The hint of the key that moves the session selector is drawn this far right
+ * of the session lines, in a font this much smaller than the session font. */
+static const int SessionHintGap = 14;
+static const double SessionHintScale = 0.7;
+
+/* Open the font given by a fontconfig name, with its size scaled. A name that
+ * gives no size is opened as it is. */
+static XftFont *OpenScaledFont(Display *dpy, int scr, const string& name,
+							   double factor)
+{
+	XftFont *f = NULL;
+	FcPattern *pat = FcNameParse(reinterpret_cast<const FcChar8*>(name.c_str()));
+	if (pat)
+	{
+		const char *sizeProps[] = { FC_SIZE, FC_PIXEL_SIZE };
+		for (int i = 0; i < 2; i++)
+		{
+			double v;
+			if (FcPatternGetDouble(pat, sizeProps[i], 0, &v) == FcResultMatch)
+			{
+				FcPatternDel(pat, sizeProps[i]);
+				FcPatternAddDouble(pat, sizeProps[i], v * factor);
+				break;
+			}
+		}
+		FcResult result;
+		FcPattern *match = XftFontMatch(dpy, scr, pat, &result);
+		if (match)
+		{
+			f = XftFontOpenPattern(dpy, match);
+			if (!f)
+				FcPatternDestroy(match);
+		}
+		FcPatternDestroy(pat);
+	}
+	return f ? f : XftFontOpenName(dpy, scr, name.c_str());
+}
+
 /**
  * Where a one-line message goes (text baseline, relative to the viewport).
  * "auto" centres it on the panel, just below it; any other value is a position
@@ -691,7 +729,7 @@ void Panel::EraseLastChar(std::string &formerString)
 
 bool Panel::OnKeyPress(XEvent& event)
 {
-	char ascii;
+	char ascii = 0;	// stays 0 for keys that give no character
 	KeySym keysym;
 	XComposeStatus compstatus;
 	int xx = 0;
@@ -814,6 +852,9 @@ bool Panel::OnKeyPress(XEvent& event)
 			}
 			else
 			{	// *RP* I think this is to fix the fake bolding if the user presses TAB
+				// Nothing changed, so don't redraw the text, but the cursor
+				// was hidden above and has to come back.
+				TextCursor(SHOW);
 				return true; //nodraw if notchange
 			}
 			break;
@@ -1067,6 +1108,36 @@ void Panel::DrawSession()
 					nextText,
 					&sessionshadowcolor,
 					shadowXOffset, shadowYOffset);
+
+	// The keys that move the selection, as a small label right of the
+	// previous / next line (in one column, right of the widest line)
+	string prevHint = cfg->getOption("session_prev_hint");
+	string nextHint = cfg->getOption("session_next_hint");
+	if (prevHint == "none")
+		prevHint.clear();
+	if (nextHint == "none")
+		nextHint.clear();
+	if (!prevHint.empty() || !nextHint.empty())
+	{
+		XftFont *hintfont = OpenScaledFont(Dpy, Scr,
+			cfg->getOption("session_font"), SessionHintScale);
+		int right = x + (int)extents.width;
+		if (xPrev + (int)prevExtents.width > right)
+			right = xPrev + (int)prevExtents.width;
+		if (xNext + (int)nextExtents.width > right)
+			right = xNext + (int)nextExtents.width;
+		const int hintX = right + SessionHintGap;
+
+		SlimDrawString8(draw, &sessionprevcolor, hintfont, hintX, y-lineShift,
+						prevHint,
+						&sessionshadowcolor,
+						shadowXOffset, shadowYOffset);
+		SlimDrawString8(draw, &sessionnextcolor, hintfont, hintX, y+lineShift,
+						nextHint,
+						&sessionshadowcolor,
+						shadowXOffset, shadowYOffset);
+		XftFontClose(Dpy, hintfont);
+	}
 	XFlush(Dpy);
 	XftDrawDestroy(draw);
 	XftFontClose(Dpy, sessionfont);

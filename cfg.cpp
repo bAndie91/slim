@@ -114,6 +114,8 @@ Cfg::Cfg()
 	options.insert(option("session_msg","Session:"));
 	options.insert(option("session_prev_msg","Session."));
 	options.insert(option("session_next_msg","Session."));
+	options.insert(option("session_prev_hint","[F2]"));	/* key labels next to the */
+	options.insert(option("session_next_hint","[F1]"));	/* prev/next lines; none: no label */
 	options.insert(option("session_font","Verdana:size=16:bold"));
 	options.insert(option("session_color","#FFFFFF"));
 	options.insert(option("session_prev_color","grey"));

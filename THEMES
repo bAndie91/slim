@@ -40,6 +40,11 @@ OPTIONS
     session_x               auto
     session_y               auto
 
+    # The keys that go to the previous (above) and next (below) session are
+    # shown in a smaller font right of those lines. 'none' hides a label.
+    session_prev_hint       [F2]
+    session_next_hint       [F1]
+
     # style of background ('stretch', 'tile', 'center') and color
     background_style        stretch
     background_color		#FF0033
